@@ -16,6 +16,8 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.database import get_engine
 from app.models import User, UserInvitation
+from app.services.audit import record_audit_event
+from app.services.dataset_sharing import revoke_shares_for_user
 from app.security import (
     CSRF_SESSION_KEY,
     SESSION_USER_KEY,
@@ -232,7 +234,9 @@ def change_user_active(
 
     try:
         with Session(get_engine()) as session:
-            target = session.scalar(select(User).where(User.id == user_id))
+            target = session.scalar(
+                select(User).where(User.id == user_id).with_for_update()
+            )
             if target is None:
                 raise HTTPException(status_code=404, detail="会員が見つかりません。")
             if target.role == "admin":
@@ -240,7 +244,25 @@ def change_user_active(
                     status_code=403,
                     detail="管理者アカウントの状態は管理画面から変更できません。",
                 )
-            target.is_active = action == "activate"
+            is_active = action == "activate"
+            if target.is_active != is_active:
+                target.is_active = is_active
+                record_audit_event(
+                    session,
+                    action=(
+                        "account.activated" if is_active else "account.deactivated"
+                    ),
+                    result="success",
+                    actor_id=admin.id,
+                    target_type="user",
+                    target_id=target.id,
+                )
+            if not is_active:
+                revoke_shares_for_user(
+                    session,
+                    user_id=target.id,
+                    actor_id=admin.id,
+                )
             session.commit()
     except HTTPException:
         raise

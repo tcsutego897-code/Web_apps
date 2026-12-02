@@ -19,8 +19,13 @@ from app.security import (
     verify_csrf_token,
 )
 from app.services.csv_import import CSV_DELIMITERS, CSV_ENCODINGS
+from app.services.dataset_sharing import (
+    accessible_dataset_filter,
+    revoke_shares_for_dataset,
+)
 from app.services.search import (
     DEFAULT_PAGE_SIZE,
+    DatasetNotAccessibleError,
     MAX_PAGE_SIZE,
     MAX_SEARCH_CONDITIONS,
     SearchCondition,
@@ -114,7 +119,7 @@ def datasets_page(
         with Session(get_engine()) as session:
             datasets = session.scalars(
                 select(Dataset)
-                .where(Dataset.owner_id == current_user.id)
+                .where(accessible_dataset_filter(current_user.id))
                 .order_by(Dataset.imported_at.desc(), Dataset.id.desc())
             ).all()
     except SQLAlchemyError:
@@ -334,7 +339,7 @@ def delete_dataset_page(
                 select(Dataset).where(
                     Dataset.id == dataset_id,
                     Dataset.owner_id == current_user.id,
-                )
+                ).with_for_update()
             )
             if dataset is None:
                 raise HTTPException(status_code=404, detail="Dataset not found")
@@ -352,6 +357,11 @@ def delete_dataset_page(
                     error_message="削除する場合は確認欄にチェックしてください。",
                 )
 
+            revoke_shares_for_dataset(
+                session,
+                dataset_id=dataset.id,
+                actor_id=current_user.id,
+            )
             session.delete(dataset)
             session.commit()
     except SQLAlchemyError:
@@ -469,7 +479,7 @@ def search_page(
         with Session(get_engine()) as session:
             results = search_records(
                 session,
-                owner_id=current_user.id,
+                user_id=current_user.id,
                 dataset_id=dataset_id,
                 requested_conditions=conditions,
                 page=page_number,
@@ -487,6 +497,8 @@ def search_page(
                 }
                 for condition in results.conditions
             ]
+    except DatasetNotAccessibleError as error:
+        raise HTTPException(status_code=404, detail=str(error))
     except SearchInputError as error:
         error_message = str(error)
     except SQLAlchemyError:
@@ -510,7 +522,7 @@ def search_page(
             with Session(get_engine()) as session:
                 datasets = session.scalars(
                     select(Dataset)
-                    .where(Dataset.owner_id == current_user.id)
+                    .where(accessible_dataset_filter(current_user.id))
                     .order_by(Dataset.name, Dataset.id)
                 ).all()
         except SQLAlchemyError:
@@ -598,16 +610,18 @@ def record_detail_page(
             dataset = session.scalar(
                 select(Dataset).where(
                     Dataset.id == dataset_id,
-                    Dataset.owner_id == current_user.id,
+                    accessible_dataset_filter(current_user.id),
                 )
             )
+            if dataset is None:
+                raise HTTPException(status_code=404, detail="Record not found")
             record = session.scalar(
                 select(Record).where(
                     Record.id == record_id,
                     Record.dataset_id == dataset_id,
                 )
             )
-            if dataset is None or record is None:
+            if record is None:
                 raise HTTPException(status_code=404, detail="Record not found")
             fields = session.scalars(
                 select(DatasetField)

@@ -53,6 +53,12 @@
       </form>
     </section>
 
+    <section class="panel management-section" aria-labelledby="dataset-shares-title">
+      <h2 id="dataset-shares-title">閲覧共有</h2>
+      <p>共有相手はこのデータセットの検索・閲覧のみ可能です。共有を解除すると、次のリクエストから閲覧できなくなります。</p>
+      <a class="button button-secondary" href="{{ url_for('dataset_shares', dataset_id=dataset.id) }}">共有相手を管理</a>
+    </section>
+
     <section class="panel management-section" aria-labelledby="dataset-history-title">
       <div class="panel-heading">
         <h2 id="dataset-history-title">このデータセットの取り込み履歴</h2>
@@ -92,7 +98,7 @@
 
     <section class="panel management-section danger-zone" aria-labelledby="delete-dataset-title">
       <h2 id="delete-dataset-title">データセットの削除</h2>
-      <p>削除すると、このデータセットの項目とレコードも削除されます。取り込み履歴は履歴画面に残り、この操作は元に戻せません。</p>
+      <p>削除すると、このデータセットの項目・レコード・共有設定も削除されます。取り込み履歴は履歴画面に残り、この操作は元に戻せません。</p>
       <form class="management-form" action="{{ url_for('dataset_delete', dataset_id=dataset.id) }}" method="post">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <label class="delete-confirmation">

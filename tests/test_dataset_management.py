@@ -13,7 +13,15 @@ from sqlalchemy.orm import Session
 
 from app.database import Base
 from app.main import app
-from app.models import Dataset, DatasetField, ImportHistory, ImportIssue, Record
+from app.models import (
+    AuditEvent,
+    Dataset,
+    DatasetField,
+    DatasetShare,
+    ImportHistory,
+    ImportIssue,
+    Record,
+)
 from tests.security_helpers import TEST_EMAIL, add_user, sign_in
 
 
@@ -94,6 +102,13 @@ def management_database(
             )
         )
         session.add_all([dataset, failed_history, other_dataset])
+        session.flush()
+        session.add(
+            DatasetShare(
+                dataset_id=dataset.id,
+                recipient_id=other_user.id,
+            )
+        )
         session.commit()
         dataset_id = dataset.id
         other_dataset_id = other_dataset.id
@@ -327,6 +342,15 @@ def test_dataset_delete_requires_confirmation_and_keeps_history(
         assert session.scalar(
             select(DatasetField).where(DatasetField.dataset_id == dataset_id)
         ) is None
+        assert session.scalar(
+            select(DatasetShare.id).where(DatasetShare.dataset_id == dataset_id)
+        ) is None
+        assert session.scalar(
+            select(AuditEvent.id).where(
+                AuditEvent.action == "dataset.share_revoked",
+                AuditEvent.target_id == dataset_id,
+            )
+        ) is not None
 
 
 def test_user_cannot_manage_or_delete_another_users_dataset(

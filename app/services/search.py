@@ -5,6 +5,7 @@ from sqlalchemy import String, case, cast, func, select
 from sqlalchemy.orm import Session
 
 from app.models import Dataset, DatasetField, Record
+from app.services.dataset_sharing import accessible_dataset_filter
 
 SortDirection = Literal["asc", "desc"]
 MAX_SEARCH_CONDITIONS = 10
@@ -14,6 +15,10 @@ MAX_PAGE_SIZE = 100
 
 class SearchInputError(ValueError):
     """A user-facing error caused by invalid search parameters."""
+
+
+class DatasetNotAccessibleError(SearchInputError):
+    """The requested dataset is not visible to the requesting user."""
 
 
 @dataclass(frozen=True)
@@ -56,7 +61,7 @@ def get_field_value_expression(database_type: str, field_key: str):
 def search_records(
     session: Session,
     *,
-    owner_id: int,
+    user_id: int,
     dataset_id: int | None,
     requested_conditions: list[SearchCondition],
     page: int = 1,
@@ -78,7 +83,7 @@ def search_records(
 
     datasets = session.scalars(
         select(Dataset)
-        .where(Dataset.owner_id == owner_id)
+        .where(accessible_dataset_filter(user_id))
         .order_by(Dataset.name, Dataset.id)
     ).all()
     selected_dataset = next(
@@ -86,7 +91,7 @@ def search_records(
         None,
     )
     if dataset_id is not None and selected_dataset is None:
-        raise SearchInputError("指定したデータセットが見つかりません。")
+        raise DatasetNotAccessibleError("指定したデータセットが見つかりません。")
 
     if selected_dataset is None:
         return SearchResults(

@@ -1,6 +1,7 @@
 import asyncio
 import re
 from collections.abc import Iterator
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from sqlite3 import Connection
 from unittest.mock import MagicMock, Mock, patch
@@ -15,8 +16,9 @@ from sqlalchemy.orm import Session
 from app.cli import create_user
 from app.database import Base, DatabaseConfigurationError
 from app.main import app
-from app.models import Dataset, DatasetField, Record, User
+from app.models import AuditEvent, Dataset, DatasetField, LoginAttemptBucket, Record, User
 from app.security import hash_password, verify_password
+from app.services.login_throttle import record_login_failure
 from tests.security_helpers import (
     TEST_EMAIL,
     TEST_PASSWORD,
@@ -217,6 +219,69 @@ def test_login_errors_are_generic_and_open_redirects_are_rejected(
     assert valid.headers["location"] == "/"
 
 
+def test_login_failures_are_throttled_across_sessions_and_audited(
+    auth_database: Engine,
+) -> None:
+    async def run() -> tuple[list[httpx.Response], httpx.Response]:
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(
+            transport=transport,
+            base_url="http://testserver",
+            follow_redirects=False,
+        ) as client:
+            failures = [
+                await sign_in(
+                    client,
+                    email="nobody@example.test",
+                    password="incorrect-password",
+                )
+                for _ in range(5)
+            ]
+            blocked_valid_login = await sign_in(client)
+            return failures, blocked_valid_login
+
+    with (
+        patch("app.security.get_engine", return_value=auth_database),
+        patch("app.routers.auth.get_engine", return_value=auth_database),
+    ):
+        failures, blocked_valid_login = asyncio.run(run())
+
+    assert all(response.status_code == 401 for response in failures)
+    assert blocked_valid_login.status_code == 401
+    assert "メールアドレスまたはパスワードを確認してください" in blocked_valid_login.text
+    with Session(auth_database) as session:
+        events = session.scalars(select(AuditEvent)).all()
+        buckets = session.scalars(select(LoginAttemptBucket)).all()
+        assert len(events) == 5
+        assert all(event.action == "auth.login" for event in events)
+        assert all(event.result == "failure" for event in events)
+        assert all(event.actor_id is None and event.target_id is None for event in events)
+        assert len(buckets) == 2
+        assert all("nobody@example.test" not in bucket.bucket_hash for bucket in buckets)
+
+
+def test_login_throttle_replaces_expired_buckets(auth_database: Engine) -> None:
+    now = datetime.now(timezone.utc)
+    with Session(auth_database) as session:
+        session.add(
+            LoginAttemptBucket(
+                bucket_hash="a" * 64,
+                failure_count=5,
+                window_started_at=now - timedelta(minutes=16),
+            )
+        )
+        session.commit()
+
+        record_login_failure(session, ("a" * 64, "b" * 64), now=now)
+        session.commit()
+
+        buckets = session.scalars(select(LoginAttemptBucket)).all()
+        assert {bucket.bucket_hash: bucket.failure_count for bucket in buckets} == {
+            "a" * 64: 1,
+            "b" * 64: 1,
+        }
+
+
 def test_inactive_accounts_cannot_sign_in(auth_database: Engine) -> None:
     async def run() -> httpx.Response:
         transport = httpx.ASGITransport(app=app)
@@ -291,7 +356,7 @@ def test_accounts_cannot_read_each_others_datasets_or_import_data(
 
     assert datasets_page.status_code == 200
     assert "Shared dataset" not in datasets_page.text
-    assert search_page.status_code == 400
+    assert search_page.status_code == 404
     assert "Visible record" not in search_page.text
     assert detail_page.status_code == 404
     assert import_page.status_code == 403

@@ -156,7 +156,7 @@ def test_search_uses_partial_matching_with_and_conditions(
     with Session(engine) as session:
         partial = search_records(
             session,
-            owner_id=owner_id,
+            user_id=owner_id,
             dataset_id=dataset_id,
             requested_conditions=[
                 SearchCondition("field_1", "ali"),
@@ -168,7 +168,7 @@ def test_search_uses_partial_matching_with_and_conditions(
 
         substring = search_records(
             session,
-            owner_id=owner_id,
+            user_id=owner_id,
             dataset_id=dataset_id,
             requested_conditions=[SearchCondition("field_1", "lic")],
         )
@@ -186,7 +186,7 @@ def test_partial_search_treats_wildcards_and_sql_as_literal_text(
     with Session(engine) as session:
         results = search_records(
             session,
-            owner_id=owner_id,
+            user_id=owner_id,
             dataset_id=dataset_id,
             requested_conditions=[SearchCondition("field_1", "100%_done")],
         )
@@ -197,7 +197,7 @@ def test_partial_search_treats_wildcards_and_sql_as_literal_text(
     with Session(engine) as session:
         injection_text = search_records(
             session,
-            owner_id=owner_id,
+            user_id=owner_id,
             dataset_id=dataset_id,
             requested_conditions=[SearchCondition("field_1", "' OR 1=1 --")],
         )
@@ -211,13 +211,13 @@ def test_search_handles_json_numbers_and_booleans(
     with Session(engine) as session:
         true_results = search_records(
             session,
-            owner_id=owner_id,
+            user_id=owner_id,
             dataset_id=dataset_id,
             requested_conditions=[SearchCondition("field_3", "tru")],
         )
         number_results = search_records(
             session,
-            owner_id=owner_id,
+            user_id=owner_id,
             dataset_id=dataset_id + 1,
             requested_conditions=[SearchCondition("field_1", "125")],
         )
@@ -233,7 +233,7 @@ def test_search_sorts_and_paginates_with_stable_page_urls(
     with Session(engine) as session:
         first_page = search_records(
             session,
-            owner_id=owner_id,
+            user_id=owner_id,
             dataset_id=dataset_id,
             requested_conditions=[],
             page=1,
@@ -243,7 +243,7 @@ def test_search_sorts_and_paginates_with_stable_page_urls(
         )
         second_page = search_records(
             session,
-            owner_id=owner_id,
+            user_id=owner_id,
             dataset_id=dataset_id,
             requested_conditions=[],
             page=2,
@@ -278,7 +278,7 @@ def test_invalid_fields_and_unsearchable_fields_are_rejected(
     with Session(engine) as session, pytest.raises(SearchInputError):
         search_records(
             session,
-            owner_id=owner_id,
+            user_id=owner_id,
             dataset_id=dataset_id,
             requested_conditions=[SearchCondition(field_key, value)],
         )
@@ -303,7 +303,7 @@ def test_invalid_pagination_and_sort_parameters_are_rejected(
     with Session(engine) as session, pytest.raises(SearchInputError):
         search_records(
             session,
-            owner_id=owner_id,
+            user_id=owner_id,
             dataset_id=dataset_id,
             requested_conditions=[],
             page=page,

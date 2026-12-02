@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.database import Base
 from app.main import app
-from app.models import User, UserInvitation
+from app.models import AuditEvent, User, UserInvitation
 from app.security import verify_password
 from app.services.invitations import MailDeliveryError
 from tests.security_helpers import add_user, sign_in
@@ -91,6 +91,7 @@ def test_admin_screen_requires_admin_role(
     engine, _admin_id, _viewer_id = admin_database
     with (
         patch("app.routers.auth.get_engine", return_value=engine),
+        patch("app.routers.mfa.get_engine", return_value=engine),
         patch("app.routers.admin.get_engine", return_value=engine),
         patch("app.security.get_engine", return_value=engine),
     ):
@@ -110,6 +111,7 @@ def test_admin_can_change_member_role_but_cannot_grant_admin_or_edit_self(
     engine, admin_id, viewer_id = admin_database
     with (
         patch("app.routers.auth.get_engine", return_value=engine),
+        patch("app.routers.mfa.get_engine", return_value=engine),
         patch("app.routers.admin.get_engine", return_value=engine),
         patch("app.security.get_engine", return_value=engine),
     ):
@@ -148,6 +150,13 @@ def test_admin_can_change_member_role_but_cannot_grant_admin_or_edit_self(
         assert session.get(User, viewer_id).role == "importer"
         assert session.get(User, viewer_id).is_active is False
         assert session.get(User, admin_id).role == "admin"
+        event = session.scalar(
+            select(AuditEvent).where(AuditEvent.action == "account.deactivated")
+        )
+        assert event is not None
+        assert event.actor_id == admin_id
+        assert event.target_id == viewer_id
+        assert event.result == "success"
 
 
 def test_invitation_csv_preview_reports_duplicates_before_sending(
@@ -159,6 +168,7 @@ def test_invitation_csv_preview_reports_duplicates_before_sending(
     )
     with (
         patch("app.routers.auth.get_engine", return_value=engine),
+        patch("app.routers.mfa.get_engine", return_value=engine),
         patch("app.routers.admin.get_engine", return_value=engine),
         patch("app.security.get_engine", return_value=engine),
     ):
@@ -184,6 +194,7 @@ def test_invitation_sets_password_and_cannot_be_reused(
     mail_sender = patch("app.routers.admin.send_invitation_email")
     with (
         patch("app.routers.auth.get_engine", return_value=engine),
+        patch("app.routers.mfa.get_engine", return_value=engine),
         patch("app.routers.admin.get_engine", return_value=engine),
         patch("app.security.get_engine", return_value=engine),
         patch("app.routers.admin.validate_mail_settings"),
@@ -335,6 +346,7 @@ def test_failed_invitation_email_is_revoked(
     engine, _admin_id, _viewer_id = admin_database
     with (
         patch("app.routers.auth.get_engine", return_value=engine),
+        patch("app.routers.mfa.get_engine", return_value=engine),
         patch("app.routers.admin.get_engine", return_value=engine),
         patch("app.security.get_engine", return_value=engine),
         patch("app.routers.admin.validate_mail_settings"),

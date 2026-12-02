@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+
+{% block title %}共有内容の確認 | {{ app_name }}{% endblock %}
+
+{% block content %}
+  <p class="eyebrow">CONFIRM DATASET SHARING</p>
+  <section class="panel" aria-labelledby="share-confirm-title">
+    <h1 id="share-confirm-title">共有内容の確認</h1>
+    {% if error_message %}
+      <div class="notice notice-error" role="alert">{{ error_message }}</div>
+    {% endif %}
+    <p><strong>データセット:</strong> {{ dataset.name }}</p>
+    <p><strong>共有先:</strong> {{ recipient.email }}</p>
+    <p>共有先は検索・閲覧のみ可能です。取り込み、編集、削除、他の利用者への共有はできません。</p>
+    <p>共有解除またはアカウント停止後は、次のリクエストから閲覧できなくなります。</p>
+    <form class="management-form" action="{{ url_for('dataset_share_create', dataset_id=dataset.id) }}" method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="recipient_id" value="{{ recipient.id }}">
+      <input type="hidden" name="recipient_email" value="{{ recipient.email }}">
+      <label class="delete-confirmation">
+        <input type="checkbox" name="confirm_share" value="yes" required>
+        <span>この利用者に閲覧共有することを確認しました。</span>
+      </label>
+      <div class="form-actions">
+        <button class="button button-primary" type="submit">共有を確定</button>
+        <a class="button button-secondary" href="{{ url_for('dataset_shares', dataset_id=dataset.id) }}">戻る</a>
+      </div>
+    </form>
+  </section>
+{% endblock %}

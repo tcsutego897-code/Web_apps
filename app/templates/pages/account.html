@@ -64,13 +64,30 @@
     <p class="help-text">メールによるパスワード再設定は、メール送信機能を設定するまで利用できません。</p>
   </section>
 
+  {% if current_user.role == "admin" %}
+    <section class="panel account-section" aria-labelledby="mfa-title">
+      <h2 id="mfa-title">管理者の二段階認証</h2>
+      <p class="help-text">管理者アカウントでは認証アプリの確認コードが必須です。リカバリーコードを再発行すると、以前のコードはすべて使用できなくなります。</p>
+      <form class="account-form" action="{{ url_for('mfa_recovery_codes') }}" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label class="form-label" for="mfa-recovery-password">現在のパスワード</label>
+        <input id="mfa-recovery-password" name="current_password" type="password"
+          maxlength="1024" autocomplete="current-password" required>
+        <label class="form-label" for="mfa-recovery-code">認証アプリの確認コード</label>
+        <input id="mfa-recovery-code" name="code" type="text" inputmode="numeric"
+          autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required>
+        <button class="button button-primary" type="submit">リカバリーコードを再発行</button>
+      </form>
+    </section>
+  {% endif %}
+
   <section class="panel account-section danger-zone" aria-labelledby="delete-account-title">
     <h2 id="delete-account-title">退会</h2>
     {% if delete_error %}
       <div class="notice notice-error" role="alert">{{ delete_error }}</div>
     {% endif %}
     <div class="notice notice-warning">
-      退会すると、アカウントに加えて、所有するデータセット・項目・レコード・取り込み履歴とエラー記録をすべて削除します。この操作は元に戻せません。
+      退会すると、アカウントに加えて、所有するデータセット・項目・レコード・取り込み履歴とエラー記録を削除し、受信・送信共有も失効させます。所有データセットの共有相手は閲覧できなくなります。この操作は元に戻せません。
     </div>
     <form class="account-form" action="{{ url_for('account_delete') }}" method="post">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">

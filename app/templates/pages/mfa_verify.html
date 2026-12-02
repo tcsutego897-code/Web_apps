@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+
+{% block title %}二段階認証 | {{ app_name }}{% endblock %}
+
+{% block content %}
+  <p class="eyebrow">SECURITY</p>
+  {% if purpose == "enroll" %}
+    <h1>管理者の二段階認証を設定</h1>
+    <p class="lead">管理者として利用する前に、認証アプリを登録してください。</p>
+  {% else %}
+    <h1>二段階認証</h1>
+    <p class="lead">認証アプリの確認コード、または未使用のリカバリーコードを入力してください。</p>
+  {% endif %}
+
+  {% if error_message %}
+    <div class="notice notice-error" role="alert">{{ error_message }}</div>
+  {% endif %}
+
+  {% if purpose == "enroll" and not totp_secret %}
+    <section class="panel" aria-labelledby="mfa-setup-title">
+      <h2 id="mfa-setup-title">登録を開始</h2>
+      <p>現在のパスワードを確認して、登録用の秘密鍵を発行します。</p>
+      <form action="{{ url_for('mfa_setup') }}" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label class="form-label" for="mfa-setup-password">現在のパスワード</label>
+        <input id="mfa-setup-password" name="current_password" type="password"
+          maxlength="1024" autocomplete="current-password" required>
+        <button class="button button-primary" type="submit">登録用秘密鍵を表示</button>
+      </form>
+    </section>
+  {% elif purpose == "enroll" %}
+    <section class="panel" aria-labelledby="mfa-secret-title">
+      <h2 id="mfa-secret-title">認証アプリへ登録</h2>
+      <p>認証アプリでこの秘密鍵を登録してください。秘密鍵はこの画面でのみ表示されます。</p>
+      <p><strong>アカウント:</strong> {{ user_email }}</p>
+      <p><strong>秘密鍵:</strong> <code>{{ totp_secret }}</code></p>
+      <p><a href="{{ totp_uri }}">認証アプリで開く</a></p>
+      <p class="help-text">登録後に表示される確認コードと現在のパスワードを入力して有効化します。</p>
+    </section>
+    <section class="panel" aria-labelledby="mfa-confirm-title">
+      <h2 id="mfa-confirm-title">登録を確認</h2>
+      <form action="{{ url_for('mfa_verify_submit') }}" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label class="form-label" for="mfa-confirm-password">現在のパスワード</label>
+        <input id="mfa-confirm-password" name="current_password" type="password"
+          maxlength="1024" autocomplete="current-password" required>
+        <label class="form-label" for="mfa-enrollment-code">認証アプリの確認コード</label>
+        <input id="mfa-enrollment-code" name="code" type="text" inputmode="numeric"
+          autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required>
+        <button class="button button-primary" type="submit">二段階認証を有効化</button>
+      </form>
+    </section>
+  {% else %}
+    <section class="panel" aria-labelledby="mfa-code-title">
+      <h2 id="mfa-code-title">確認コード</h2>
+      <form action="{{ url_for('mfa_verify_submit') }}" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label class="form-label" for="mfa-code">確認コード</label>
+        <input id="mfa-code" name="code" type="text" autocomplete="one-time-code"
+          maxlength="128" required>
+        <button class="button button-primary" type="submit">確認してログイン</button>
+      </form>
+    </section>
+  {% endif %}
+{% endblock %}

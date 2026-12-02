@@ -104,6 +104,144 @@ class UserInvitation(Base):
         return email.strip().casefold()
 
 
+class LoginAttemptBucket(Base):
+    __tablename__ = "login_attempt_buckets"
+    __table_args__ = (
+        Index(
+            "ix_login_attempt_buckets_window_started_at",
+            "window_started_at",
+        ),
+    )
+
+    bucket_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    failure_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    window_started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+    )
+
+
+class AuditEvent(Base):
+    __tablename__ = "audit_events"
+    __table_args__ = (
+        CheckConstraint("length(action) > 0", name="ck_audit_events_action"),
+        CheckConstraint("length(result) > 0", name="ck_audit_events_result"),
+        Index("ix_audit_events_created_at", "created_at"),
+        Index("ix_audit_events_actor_id", "actor_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    actor_id: Mapped[int | None] = mapped_column(Integer)
+    action: Mapped[str] = mapped_column(String(64), nullable=False)
+    target_type: Mapped[str | None] = mapped_column(String(64))
+    target_id: Mapped[int | None] = mapped_column(Integer)
+    related_target_type: Mapped[str | None] = mapped_column(String(64))
+    related_target_id: Mapped[int | None] = mapped_column(Integer)
+    result: Mapped[str] = mapped_column(String(32), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+
+class UserMfaCredential(Base):
+    __tablename__ = "user_mfa_credentials"
+    __table_args__ = (
+        CheckConstraint(
+            "last_accepted_step >= 0",
+            name="ck_user_mfa_credentials_last_accepted_step",
+        ),
+    )
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    secret_ciphertext: Mapped[str] = mapped_column(Text, nullable=False)
+    last_accepted_step: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+
+class MfaChallenge(Base):
+    __tablename__ = "mfa_challenges"
+    __table_args__ = (
+        CheckConstraint(
+            "purpose IN ('login', 'enroll')",
+            name="ck_mfa_challenges_purpose",
+        ),
+        CheckConstraint(
+            "failure_count >= 0",
+            name="ck_mfa_challenges_failure_count",
+        ),
+        Index("ix_mfa_challenges_expires_at", "expires_at"),
+    )
+
+    challenge_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    purpose: Mapped[str] = mapped_column(String(16), nullable=False)
+    redirect_to: Mapped[str] = mapped_column(String(2048), nullable=False)
+    binding_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    failure_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    pending_secret_ciphertext: Mapped[str | None] = mapped_column(Text)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+    )
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+
+class MfaRecoveryCode(Base):
+    __tablename__ = "mfa_recovery_codes"
+    __table_args__ = (
+        UniqueConstraint("code_hash", name="uq_mfa_recovery_codes_code_hash"),
+        Index("ix_mfa_recovery_codes_user_id", "user_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    code_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class MfaAttemptBucket(Base):
+    __tablename__ = "mfa_attempt_buckets"
+    __table_args__ = (
+        CheckConstraint(
+            "failure_count >= 0",
+            name="ck_mfa_attempt_buckets_failure_count",
+        ),
+        Index("ix_mfa_attempt_buckets_window_started_at", "window_started_at"),
+    )
+
+    bucket_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    failure_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    window_started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+    )
+
+
 class Dataset(Base):
     __tablename__ = "datasets"
     __table_args__ = (
@@ -152,6 +290,33 @@ class Dataset(Base):
     import_history: Mapped[list[ImportHistory]] = relationship(
         back_populates="dataset",
         passive_deletes=True,
+    )
+
+
+class DatasetShare(Base):
+    __tablename__ = "dataset_shares"
+    __table_args__ = (
+        UniqueConstraint(
+            "dataset_id",
+            "recipient_id",
+            name="uq_dataset_shares_dataset_recipient",
+        ),
+        Index("ix_dataset_shares_recipient_id", "recipient_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    dataset_id: Mapped[int] = mapped_column(
+        ForeignKey("datasets.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    recipient_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
     )
 
 

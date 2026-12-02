@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     app_name: str = "Akashic Record"
     environment: str = "development"
     session_secret_key: str = ""
+    mfa_encryption_key: str = ""
     database_url: str = ""
     public_base_url: str = ""
     smtp_host: str = ""

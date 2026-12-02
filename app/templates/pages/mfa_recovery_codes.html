@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+
+{% block title %}リカバリーコード | {{ app_name }}{% endblock %}
+
+{% block content %}
+  <p class="eyebrow">SECURITY</p>
+  {% if error_message %}
+    <h1>リカバリーコードを再発行できません</h1>
+    <div class="notice notice-error" role="alert">{{ error_message }}</div>
+    <p><a href="{{ url_for('account') }}">アカウント設定へ戻る</a></p>
+  {% else %}
+    <h1>リカバリーコード</h1>
+    <div class="notice notice-warning">
+      各コードは一度だけ使用できます。安全な場所に保存してください。この画面を離れるとコードを再表示できません。
+      {% if recovery_codes %}再発行前のコードはすべて無効になっています。{% endif %}
+    </div>
+    <ul class="recovery-code-list">
+      {% for recovery_code in recovery_codes %}
+        <li><code>{{ recovery_code }}</code></li>
+      {% endfor %}
+    </ul>
+    <p><a href="{{ url_for('datasets') }}">アプリへ進む</a></p>
+  {% endif %}
+{% endblock %}

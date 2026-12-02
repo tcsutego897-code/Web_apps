@@ -2,9 +2,10 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from sqlite3 import Connection
 
 import pytest
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.exc import IntegrityError
 
 from app.database import normalize_database_url
@@ -85,6 +86,12 @@ def test_migrations_apply_and_database_data_survives_reconnecting(
     )
 
     reopened_engine = create_engine(database_url)
+
+    @event.listens_for(reopened_engine, "connect")
+    def enable_foreign_keys(connection: Connection, _record: object) -> None:
+        del _record
+        connection.execute("PRAGMA foreign_keys = ON")
+
     try:
         with reopened_engine.begin() as connection:
             connection.execute(
@@ -102,7 +109,7 @@ def test_migrations_apply_and_database_data_survives_reconnecting(
                 ),
                 {"token_hash": "a" * 64},
             )
-        with reopened_engine.connect() as connection:
+        with reopened_engine.begin() as connection:
             revision = connection.scalar(text("SELECT version_num FROM alembic_version"))
             stored_email = connection.scalar(text("SELECT email FROM users"))
             stored_admin_role = connection.scalar(
@@ -120,6 +127,58 @@ def test_migrations_apply_and_database_data_survives_reconnecting(
                     "WHERE source_filename = 'legacy.xlsx'"
                 )
             )
+            connection.execute(
+                text(
+                    "INSERT INTO audit_events "
+                    "(actor_id, action, target_type, target_id, result) "
+                    "VALUES (1, 'auth.login', 'user', 1, 'success')"
+                )
+            )
+            connection.execute(
+                text(
+                    "INSERT INTO user_mfa_credentials "
+                    "(user_id, secret_ciphertext, last_accepted_step) "
+                    "VALUES (1, 'encrypted-secret', 1)"
+                )
+            )
+            connection.execute(
+                text(
+                    "INSERT INTO mfa_challenges "
+                    "(challenge_hash, user_id, purpose, redirect_to, binding_hash, "
+                    "failure_count, expires_at) "
+                    "VALUES (:challenge_hash, 1, 'login', '/', :binding_hash, 0, "
+                    "'2099-01-01 00:00:00')"
+                ),
+                {"challenge_hash": "c" * 64, "binding_hash": "b" * 64},
+            )
+            connection.execute(
+                text(
+                    "INSERT INTO mfa_recovery_codes (user_id, code_hash) "
+                    "VALUES (1, :code_hash)"
+                ),
+                {"code_hash": "d" * 64},
+            )
+            connection.execute(
+                text(
+                    "INSERT INTO datasets "
+                    "(owner_id, name, source_filename, sheet_name, record_count) "
+                    "VALUES (2, 'Shared data', 'shared.xlsx', 'Sheet1', 0)"
+                )
+            )
+            connection.execute(
+                text(
+                    "INSERT INTO dataset_shares (dataset_id, recipient_id) "
+                    "VALUES (2, 1)"
+                )
+            )
+        with pytest.raises(IntegrityError):
+            with reopened_engine.begin() as connection:
+                connection.execute(
+                    text("UPDATE audit_events SET result = 'changed' WHERE id = 1")
+                )
+        with pytest.raises(IntegrityError):
+            with reopened_engine.begin() as connection:
+                connection.execute(text("DELETE FROM audit_events WHERE id = 1"))
         with pytest.raises(IntegrityError):
             with reopened_engine.begin() as connection:
                 connection.execute(
@@ -128,12 +187,34 @@ def test_migrations_apply_and_database_data_survives_reconnecting(
                         "VALUES ('VIEWER@example.test', 'another-hash', 'viewer')"
                     )
                 )
+        with reopened_engine.begin() as connection:
+            connection.execute(text("DELETE FROM users WHERE id = 1"))
+            remaining_credentials = connection.scalar(
+                text("SELECT count(*) FROM user_mfa_credentials WHERE user_id = 1")
+            )
+            remaining_challenges = connection.scalar(
+                text("SELECT count(*) FROM mfa_challenges WHERE user_id = 1")
+            )
+            remaining_recovery_codes = connection.scalar(
+                text("SELECT count(*) FROM mfa_recovery_codes WHERE user_id = 1")
+            )
+            remaining_dataset_shares = connection.scalar(
+                text("SELECT count(*) FROM dataset_shares WHERE recipient_id = 1")
+            )
+            retained_audit_actor = connection.scalar(
+                text("SELECT actor_id FROM audit_events WHERE id = 1")
+            )
     finally:
         reopened_engine.dispose()
 
-    assert revision == "0005_admin_invitations"
+    assert revision == "0008_dataset_sharing"
     assert stored_email == "viewer@example.test"
     assert stored_admin_role == "admin"
     assert stored_invitation_email == "invitee@example.test"
     assert stored_dataset_owner is None
     assert stored_history_owner is None
+    assert remaining_credentials == 0
+    assert remaining_challenges == 0
+    assert remaining_recovery_codes == 0
+    assert remaining_dataset_shares == 0
+    assert retained_audit_actor == 1

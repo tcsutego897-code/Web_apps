@@ -12,6 +12,8 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.database import get_engine
 from app.models import Dataset, ImportHistory, User
+from app.services.audit import record_audit_event
+from app.services.dataset_sharing import revoke_shares_for_user
 from app.security import (
     CSRF_SESSION_KEY,
     SESSION_USER_KEY,
@@ -276,7 +278,7 @@ def delete_account(
                 select(User).where(
                     User.id == current_user.id,
                     User.is_active.is_(True),
-                )
+                ).with_for_update()
             )
             if user is None:
                 raise HTTPException(status_code=404, detail="Account not found")
@@ -294,10 +296,23 @@ def delete_account(
             histories = session.scalars(
                 select(ImportHistory).where(ImportHistory.owner_id == user.id)
             ).all()
+            revoke_shares_for_user(
+                session,
+                user_id=user.id,
+                actor_id=user.id,
+            )
             for dataset in datasets:
                 session.delete(dataset)
             for history in histories:
                 session.delete(history)
+            record_audit_event(
+                session,
+                action="account.deleted",
+                result="success",
+                actor_id=user.id,
+                target_type="user",
+                target_id=user.id,
+            )
             session.delete(user)
             session.commit()
     except SQLAlchemyError:

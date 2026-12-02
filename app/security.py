@@ -13,7 +13,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.database import get_engine
-from app.models import User
+from app.models import User, UserMfaCredential
 
 logger = logging.getLogger(__name__)
 PASSWORD_HASH_SCHEME = "pbkdf2_sha256"
@@ -21,6 +21,7 @@ PASSWORD_HASH_ITERATIONS = 600_000
 PASSWORD_MIN_LENGTH = 12
 PASSWORD_MAX_LENGTH = 1024
 SESSION_USER_KEY = "user_id"
+SESSION_MFA_VERIFIED_KEY = "mfa_verified"
 CSRF_SESSION_KEY = "csrf_token"
 
 
@@ -117,6 +118,18 @@ def get_optional_user(request: Request) -> User | None:
             if user is None:
                 request.session.clear()
                 return None
+            if user.role == "admin":
+                credential_id = session.scalar(
+                    select(UserMfaCredential.user_id).where(
+                        UserMfaCredential.user_id == user.id
+                    )
+                )
+                if (
+                    request.session.get(SESSION_MFA_VERIFIED_KEY) is not True
+                    or credential_id is None
+                ):
+                    request.session.clear()
+                    return None
             request.state.current_user = user
             return user
     except SQLAlchemyError as error:

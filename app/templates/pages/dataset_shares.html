@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+
+{% block title %}共有管理 | {{ app_name }}{% endblock %}
+
+{% block content %}
+  <p class="eyebrow">DATASET SHARING</p>
+  <div class="page-heading">
+    <div>
+      <h1>{{ dataset.name }} の共有管理</h1>
+      <p class="lead">共有は閲覧のみです。取り込み・編集・再共有はできません。</p>
+    </div>
+    <a class="button button-secondary" href="{{ url_for('dataset_manage', dataset_id=dataset.id) }}">データセット管理へ戻る</a>
+  </div>
+
+  {% if error_message %}
+    <div class="notice notice-error" role="alert">{{ error_message }}</div>
+  {% endif %}
+  {% if shared %}
+    <div class="notice notice-success" role="status">閲覧共有を設定しました。</div>
+  {% endif %}
+  {% if revoked %}
+    <div class="notice notice-success" role="status">閲覧共有を解除しました。</div>
+  {% endif %}
+  {% if conflict %}
+    <div class="notice notice-error" role="alert">共有状態が更新されています。現在の共有相手を確認してください。</div>
+  {% endif %}
+
+  <section class="panel management-section" aria-labelledby="add-share-title">
+    <h2 id="add-share-title">利用者へ共有</h2>
+    <p>登録済みで有効な利用者のメールアドレスを入力してください。共有確定前に相手を確認できます。</p>
+    <form class="management-form" action="{{ url_for('dataset_share_preview', dataset_id=dataset.id) }}" method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <label class="form-label" for="recipient-email">共有先メールアドレス</label>
+      <input id="recipient-email" name="recipient_email" type="email" maxlength="320" value="{{ email_address }}" required>
+      <button class="button button-primary" type="submit">共有内容を確認</button>
+    </form>
+  </section>
+
+  <section class="panel management-section" aria-labelledby="share-list-title">
+    <div class="panel-heading">
+      <h2 id="share-list-title">現在の共有相手</h2>
+      <span class="status-chip">{{ share_rows|length }} 人</span>
+    </div>
+    {% if share_rows %}
+      <div class="table-scroll" role="region" aria-label="現在の共有相手一覧。横にスクロールできます" tabindex="0">
+        <table class="preview-table">
+          <thead>
+            <tr>
+              <th scope="col">メールアドレス</th>
+              <th scope="col">共有開始</th>
+              <th scope="col">操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for share in share_rows %}
+              <tr>
+                <th scope="row">{{ share.email }}</th>
+                <td>{{ share.created_at.strftime("%Y-%m-%d %H:%M") }}</td>
+                <td>
+                  <form action="{{ url_for('dataset_share_revoke', dataset_id=dataset.id, share_id=share.id) }}" method="post">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <label class="delete-confirmation">
+                      <input type="checkbox" name="confirm_revoke" value="yes" required>
+                      <span>解除を確認</span>
+                    </label>
+                    <button class="button button-danger button-small" type="submit">共有を解除</button>
+                  </form>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="empty-state">
+        <h3>共有中の利用者はいません</h3>
+        <p>共有は既定で無効です。</p>
+      </div>
+    {% endif %}
+  </section>
+{% endblock %}

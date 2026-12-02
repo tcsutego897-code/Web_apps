@@ -13,7 +13,16 @@ from sqlalchemy.orm import Session
 
 from app.database import Base
 from app.main import app
-from app.models import Dataset, DatasetField, ImportHistory, ImportIssue, Record, User
+from app.models import (
+    AuditEvent,
+    Dataset,
+    DatasetField,
+    DatasetShare,
+    ImportHistory,
+    ImportIssue,
+    Record,
+    User,
+)
 from app.security import verify_password
 from tests.security_helpers import TEST_EMAIL, TEST_PASSWORD, add_user, sign_in
 
@@ -95,6 +104,19 @@ def account_database(tmp_path: Path) -> Iterator[tuple[Engine, int, int]]:
             )
         )
         session.add_all([dataset, failed_history, other_dataset])
+        session.flush()
+        session.add_all(
+            [
+                DatasetShare(
+                    dataset_id=dataset.id,
+                    recipient_id=other_user.id,
+                ),
+                DatasetShare(
+                    dataset_id=other_dataset.id,
+                    recipient_id=owner.id,
+                ),
+            ]
+        )
         session.commit()
         dataset_id = dataset.id
         other_dataset_id = other_dataset.id
@@ -402,9 +424,22 @@ def test_account_deletion_removes_owned_data_and_preserves_other_users(
             select(ImportIssue).where(ImportIssue.message == "Invalid row.")
         ) is None
         assert session.get(Dataset, other_dataset_id) is not None
+        assert session.scalar(select(DatasetShare.id)) is None
         assert session.scalar(
             select(User).where(User.email == "other@example.test")
         ) is not None
+        deletion_event = session.scalar(
+            select(AuditEvent).where(AuditEvent.action == "account.deleted")
+        )
+        assert deletion_event is not None
+        assert deletion_event.actor_id is not None
+        assert deletion_event.actor_id == deletion_event.target_id
+        assert deletion_event.target_type == "user"
+        assert deletion_event.result == "success"
+        revoked_events = session.scalars(
+            select(AuditEvent).where(AuditEvent.action == "dataset.share_revoked")
+        ).all()
+        assert len(revoked_events) == 2
 
 
 @pytest.mark.parametrize(

@@ -13,9 +13,13 @@
 
   {% if not datasets %}
     <section class="panel empty-state">
-      <h2>データセットはまだありません</h2>
-      <p>先にExcelファイルを取り込んでください。</p>
-      <a class="button button-primary" href="{{ url_for('import_page') }}">Excelを取り込む</a>
+      <h2>閲覧できるデータセットはありません</h2>
+      {% if current_user.role in ("importer", "admin") %}
+        <p>先にExcelファイルを取り込むか、所有者から共有を受けてください。</p>
+        <a class="button button-primary" href="{{ url_for('import_page') }}">Excelを取り込む</a>
+      {% else %}
+        <p>データセットの所有者から共有を受けると、ここから検索できます。</p>
+      {% endif %}
     </section>
   {% else %}
     <section class="panel search-panel" aria-labelledby="search-options-title">
